@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus360</title>
+<style>
+:root{--ink:#14213d;--paper:#f3f5f7;--card:#fff;--line:#d9dee5;--teal:#0f766e;--amber:#d98e04;--red:#b42318;--green:#2f7d32;--muted:#5b6575;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--ink:#e8edf5;--paper:#10151d;--card:#18202b;--line:#2b3644;--teal:#3cc4b5;--amber:#f0b429;--red:#f97066;--green:#6fcf73;--muted:#93a1b5;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Segoe UI",system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;border-bottom:2px solid var(--teal);background:var(--card)}
+h1{font-size:1.25rem;margin:0}h2{font-size:1.1rem;margin:0 0 10px}
+main{max-width:1000px;margin:24px auto;padding:0 16px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--teal);background:var(--teal);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--teal)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+input{font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);width:100%;margin-bottom:10px}
+.big{font-size:2.6rem;font-weight:700;line-height:1}
+.pill{padding:2px 10px;border-radius:99px;font-size:.85rem;font-weight:600;border:1px solid currentColor}
+.High{color:var(--red)}.Medium{color:var(--amber)}.Low{color:var(--green)}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:4px 0 10px}.bar i{display:block;height:100%;background:var(--teal)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
+.muted{color:var(--muted);font-size:.9rem}.alert{border-left:5px solid var(--red)}
+#log div{margin:6px 0;max-width:80ch}.me{font-weight:600}
+.row{display:flex;gap:8px}
+</style>
+</head>
+<body>
+<header><h1>Campus360</h1><span id="who" class="muted"></span><button class="ghost" id="out" hidden>Sign out</button></header>
+<main id="app"></main>
+<script>
+const $=s=>document.querySelector(s), app=$("#app");
+const api=async(p,o)=>{const r=await fetch(p,o);if(!r.ok)throw new Error((await r.json()).detail||"Request failed");return r.json()};
+const bar=(v)=>`<div class="bar"><i style="width:${v}%"></i></div>`;
+const pill=r=>`<span class="pill ${r}">${r} risk</span>`;
+
+function loginView(){
+  $("#out").hidden=true;$("#who").textContent="";
+  app.innerHTML=`<div class="card" style="max-width:420px;margin:40px auto">
+  <h2>Sign in to Campus360</h2>
+  <label>Username<input id="u" autocomplete="username"></label>
+  <label>Password<input id="p" type="password" autocomplete="current-password"></label>
+  <div class="row"><button id="go">Sign in</button></div>
+  <p id="err" class="High" role="alert"></p>
+  <p class="muted">Demo accounts: student1 / student123, teacher / teacher123, admin / admin123</p></div>`;
+  const submit=async()=>{try{const r=await api("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("#u").value,password:$("#p").value})});
+    $("#who").textContent=$("#u").value+" ("+r.role+")";$("#out").hidden=false;({student:()=>studentView(r.student_id),teacher:teacherView,admin:adminView})[r.role]()}
+    catch(e){$("#err").textContent=e.message}};
+  $("#go").onclick=submit;$("#p").onkeydown=e=>e.key==="Enter"&&submit();
+}
+$("#out").onclick=loginView;
+
+async function studentView(id){
+  const s=await api("/api/student/"+id);
+  app.innerHTML=`
+  ${s.risk!=="Low"?`<div class="card alert"><b>Attendance alert:</b> you are at ${s.risk.toLowerCase()} risk. Attend the next <b>${s.needed}</b> classes in a row to reach 75%.</div>`:""}
+  <div class="grid">
+   <div class="card"><h2>Attendance</h2><div class="big">${s.attendance}%</div><p class="muted">${s.attended} of ${s.total} classes</p>${pill(s.risk)}</div>
+   <div class="card"><h2>Predicted performance</h2><div class="big">${s.prediction.score}%</div><p>${s.prediction.category}</p><p class="muted">${s.prediction.recommendation}. Guidance only, not a grade.</p></div>
+  </div>
+  <div class="card"><h2>Subject attendance</h2>${Object.entries(s.subjects).map(([k,v])=>`${k} <span class="muted">${attendance(v)}%</span>${bar(attendance(v))}`).join("")}</div>
+  <div class="grid">
+   <div class="card"><h2>Timetable</h2><table>${s.timetable.map(d=>`<tr><th>${d.day}</th><td>${d.slots.join(", ")}</td></tr>`).join("")}</table></div>
+   <div class="card"><h2>Notices</h2>${s.notices.map(n=>`<p><b>${n.title}</b><br><span class="muted">${n.body}</span></p>`).join("")}</div>
+  </div>
+  <div class="card"><h2>Campus assistant</h2><div id="log"></div>
+   <div class="row"><input id="q" placeholder="Ask about exams, library, scholarships, attendance rules"><button id="ask">Ask</button></div></div>`;
+  const ask=async()=>{const q=$("#q").value.trim();if(!q)return;$("#q").value="";
+    $("#log").insertAdjacentHTML("beforeend",`<div class="me"></div><div></div>`);
+    const d=$("#log").children;d[d.length-2].textContent="You: "+q;
+    const r=await api("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q})});d[d.length-1].textContent=r.answer};
+  $("#ask").onclick=ask;$("#q").onkeydown=e=>e.key==="Enter"&&ask();
+}
+const attendance=v=>Math.round(100*v.attended/v.total);
+
+async function teacherView(){
+  const rows=await api("/api/teacher");
+  app.innerHTML=`<div class="card"><h2>Class report, lowest attendance first</h2><div style="overflow-x:auto"><table>
+  <tr><th>Student</th><th>Dept</th><th>Attendance</th><th>Marks</th><th>Risk</th><th>Classes to reach 75%</th></tr>
+  ${rows.map(r=>`<tr><td>${r.name}</td><td>${r.dept}</td><td>${r.attendance}%</td><td>${r.marks}</td><td>${pill(r.risk)}</td><td>${r.needed}</td></tr>`).join("")}</table></div></div>`;
+}
+
+async function adminView(){
+  const a=await api("/api/admin");
+  app.innerHTML=`<div class="grid">
+   <div class="card"><h2>Students</h2><div class="big">${a.students}</div></div>
+   <div class="card"><h2>Average attendance</h2><div class="big">${a.avg_attendance}%</div></div>
+   <div class="card"><h2>High-risk students</h2><div class="big High">${a.at_risk}</div></div></div>
+  <div class="grid">
+   <div class="card"><h2>Department attendance</h2>${Object.entries(a.dept_attendance).map(([k,v])=>`${k} <span class="muted">${v}%</span>${bar(v)}`).join("")}</div>
+   <div class="card"><h2>Risk distribution</h2>${Object.entries(a.risk_counts).map(([k,v])=>`<span class="${k}">${k}</span> <span class="muted">${v}</span>${bar(100*v/a.students)}`).join("")}</div>
+   <div class="card"><h2>Semester performance</h2>${a.semester_performance.map(s=>`Sem ${s.sem} <span class="muted">${s.avg}%</span>${bar(s.avg)}`).join("")}</div></div>`;
+}
+loginView();
+</script>
+</body>
+</html>
